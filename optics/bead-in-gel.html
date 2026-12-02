@@ -8,34 +8,53 @@
   :root { --bg:#14161b; --panel:#1d2027; --line:#2c313b; --fg:#e6e8ec; --muted:#9aa1ad; --acc:#00a86b; }
   * { box-sizing: border-box; }
   body { margin:0; font:14px/1.4 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background:var(--bg); color:var(--fg); }
-  header { padding:14px 20px 6px; }
-  header h1 { margin:0; font-size:20px; font-weight:600; }
-  header p { margin:4px 0 0; color:var(--muted); max-width:1100px; }
-  .wrap { display:grid; grid-template-columns: 290px 1fr; gap:16px; padding:12px 20px 24px; }
-  @media (max-width: 900px) { .wrap { grid-template-columns: 1fr; } }
-  aside { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; align-self:start; position:sticky; top:12px; }
-  fieldset { border:1px solid var(--line); border-radius:8px; margin:0 0 12px; padding:8px 10px 10px; }
+  header { padding:14px 20px 4px; }
+  header h1 { margin:0; font-size:clamp(16px, 2.4vw, 20px); font-weight:600; }
+  header p { margin:4px 0 0; color:var(--muted); max-width:1100px; font-size:13px; }
+  header a { color:var(--acc); }
+  .page { padding:10px 20px 24px; max-width:1500px; margin:0 auto; }
+  @media (max-width: 600px) { .page { padding:8px 10px 20px; } header { padding:12px 10px 4px; } }
+
+  /* parameter panel: a row of groups above the plots (never overlaps them) */
+  .controls { display:flex; flex-wrap:wrap; gap:10px; background:var(--panel); border:1px solid var(--line);
+              border-radius:10px; padding:10px; }
+  fieldset { flex:1 1 230px; border:1px solid var(--line); border-radius:8px; margin:0; padding:6px 10px 8px; min-width:0; }
   legend { color:var(--acc); font-weight:600; padding:0 4px; }
-  label.row { display:grid; grid-template-columns: 1fr 92px; align-items:center; gap:6px; margin:5px 0; color:var(--muted); }
-  input[type=number], select { width:100%; background:#11131a; color:var(--fg); border:1px solid var(--line); border-radius:5px; padding:4px 6px; font:inherit; }
-  input[type=range] { width:100%; accent-color:var(--acc); }
-  .dist { font-size:15px; color:var(--fg); margin:4px 0; }
-  .dist b { color:var(--acc); }
-  .presets { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; }
-  button { background:#262a33; color:var(--fg); border:1px solid var(--line); border-radius:5px; padding:4px 8px; cursor:pointer; font:inherit; font-size:12px; }
+  label.row { display:flex; justify-content:space-between; align-items:center; gap:8px; margin:5px 0; color:var(--muted); }
+  label.row > input, label.row > select { flex:0 0 120px; width:120px; }
+  input[type=number], select { background:#11131a; color:var(--fg); border:1px solid var(--line); border-radius:5px; padding:4px 6px; font:inherit; }
+  .runbox { flex:1 1 200px; display:flex; flex-direction:column; justify-content:center; gap:6px; }
+  #status { color:var(--muted); font-size:12px; min-height:1.4em; }
+  .chk { display:flex; gap:6px; align-items:center; color:var(--muted); margin:6px 0 0; }
+
+  /* slim distance bar that stays visible while scrolling through the plots */
+  .distbar { position:sticky; top:0; z-index:5; margin:10px 0 12px; background:rgba(20,22,27,0.96);
+             border:1px solid var(--line); border-radius:10px; padding:8px 12px; display:flex; flex-wrap:wrap;
+             align-items:center; gap:6px 14px; backdrop-filter:blur(4px); }
+  .distbar .dist { white-space:nowrap; font-size:14px; }
+  .distbar .dist b { color:var(--acc); }
+  .distbar input[type=range] { flex:1 1 220px; min-width:160px; accent-color:var(--acc); }
+  .presets { display:flex; flex-wrap:wrap; gap:4px; }
+  @media (max-width: 700px) {
+    .distbar { padding:6px 8px; gap:4px 8px; margin:8px 0 10px; }
+    .distbar .dist { font-size:13px; }
+    .presets { flex-wrap:nowrap; overflow-x:auto; width:100%; padding-bottom:2px; scrollbar-width:thin; }
+    .presets button { flex:0 0 auto; }
+  }
+  button { background:#262a33; color:var(--fg); border:1px solid var(--line); border-radius:5px; padding:3px 8px; cursor:pointer; font:inherit; font-size:12px; }
   button:hover { border-color:var(--acc); }
-  button.primary { background:var(--acc); border-color:var(--acc); color:#fff; font-weight:600; width:100%; padding:7px; font-size:14px; }
-  #status { margin-top:8px; color:var(--muted); font-size:12px; min-height:1.4em; }
-  .grid { display:grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap:16px; }
-  @media (max-width: 1200px) { .grid { grid-template-columns: 1fr; } }
-  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:10px 12px 12px; }
+  button.primary { background:var(--acc); border-color:var(--acc); color:#fff; font-weight:600; padding:8px; font-size:14px; }
+  button:disabled { opacity:0.6; cursor:wait; }
+
+  .grid { display:grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap:14px; }
+  @media (max-width: 1000px) { .grid { grid-template-columns: 1fr; } }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:10px 12px 12px; min-width:0; }
   .card h2 { font-size:14px; margin:0 0 6px; font-weight:600; }
   .card h2 span { color:var(--muted); font-weight:400; }
   canvas { width:100%; height:auto; display:block; background:#0b0c10; border-radius:6px; }
   #stats { font-size:13px; color:var(--muted); line-height:1.6; }
   #stats b { color:var(--fg); font-weight:600; }
-  .note { color:var(--muted); font-size:12px; margin-top:12px; }
-  .chk { display:flex; gap:6px; align-items:center; color:var(--muted); margin:6px 0; }
+  .note { color:var(--muted); font-size:12px; margin-top:10px; }
 </style>
 </head>
 <body>
@@ -43,11 +62,12 @@
   <h1>Light transmitted through a semitransparent bead half‑embedded in a semitransparent gel</h1>
   <p>Collimated light falls from the air onto the exposed half of the bead. Rays are traced through the bead, gel and the
   medium below using Snell refraction, Fresnel reflection (incl. total internal reflection) and Beer–Lambert absorption.
-  Geometry is axisymmetric, so rays are traced in a meridional plane and weighted by annulus area to give the true 3D irradiance.</p>
+  Geometry is axisymmetric, so rays are traced in a meridional plane and weighted by annulus area to give the true 3D irradiance.
+  <a href="/">← Home</a></p>
 </header>
 
-<div class="wrap">
-<aside>
+<div class="page">
+<section class="controls" aria-label="Simulation parameters">
   <fieldset>
     <legend>Bead</legend>
     <label class="row">Radius R (µm) <input id="R" type="number" value="1500" min="1" step="10"></label>
@@ -64,22 +84,17 @@
     <legend>Below the gel</legend>
     <label class="row">Refractive index <input id="nbelow" type="number" value="1.00" min="1" max="4" step="0.01"></label>
     <label class="row">Max distance (µm) <input id="Lmax" type="number" value="6000" min="100" step="100"></label>
+    <label class="chk"><input id="mc" type="checkbox"> Follow reflected rays (Monte Carlo)</label>
   </fieldset>
   <fieldset>
-    <legend>Viewing distance below gel</legend>
-    <div class="dist">Screen at <b id="Lval">0</b> µm below the gel</div>
-    <input id="L" type="range" min="0" max="6000" step="10" value="0">
-    <div class="presets" id="presets"></div>
-  </fieldset>
-  <fieldset>
-    <legend>Simulation / display</legend>
+    <legend>Display</legend>
     <label class="row">Rays <select id="nrays">
       <option value="50000">50 k (fast)</option>
       <option value="200000" selected>200 k</option>
       <option value="600000">600 k (smooth)</option>
     </select></label>
     <label class="row">Colour scale <select id="scale">
-      <option value="sqrt" selected>√ (gamma 0.5)</option>
+      <option value="sqrt" selected>square root</option>
       <option value="lin">linear</option>
       <option value="log">log</option>
     </select></label>
@@ -87,17 +102,23 @@
       <option value="gray" selected>grey</option>
       <option value="magma">magma</option>
     </select></label>
-    <label class="row">Pattern brightness <select id="bright">
+    <label class="row">Brightness <select id="bright">
       <option value="auto">auto (peak)</option>
-      <option value="sat" selected>saturate (2× bkgd)</option>
+      <option value="sat" selected>saturate</option>
     </select></label>
-    <label class="chk"><input id="mc" type="checkbox"> Follow reflected rays (Monte Carlo)</label>
   </fieldset>
-  <button class="primary" id="run">Run simulation</button>
-  <div id="status"></div>
-  <div class="note">Parameters re-run automatically when changed. Moving the distance slider only re-projects the
-    already-traced rays, so it is instant.</div>
-</aside>
+  <div class="runbox">
+    <button class="primary" id="run">Run simulation</button>
+    <div id="status"></div>
+    <div class="note" style="margin:0">Changes re-run automatically. The distance slider only re-projects traced rays, so it is instant.</div>
+  </div>
+</section>
+
+<div class="distbar" aria-label="Viewing distance">
+  <span class="dist">Screen <b id="Lval">0</b> µm below the gel</span>
+  <input id="L" type="range" min="0" max="6000" step="10" value="0" aria-label="Distance below gel">
+  <div class="presets" id="presets"></div>
+</div>
 
 <main>
   <div class="grid">
@@ -106,7 +127,7 @@
     <div class="card"><h2>Ray diagram <span>(colour = remaining power)</span></h2><canvas id="cRay" width="640" height="640"></canvas></div>
     <div class="card"><h2>Irradiance I(x, z) side view <span>(dashed line = screen)</span></h2><canvas id="cMap" width="640" height="640"></canvas></div>
   </div>
-  <div class="card" style="margin-top:16px"><h2>Summary</h2><div id="stats"></div>
+  <div class="card" style="margin-top:14px"><h2>Summary</h2><div id="stats"></div>
     <div class="note">Model limits: geometric (ray) optics — valid when the bead is much larger than the wavelength, so
     diffraction fringes are not shown; the bead–gel contact line is a sharp corner (no meniscus); materials absorb but do not
     scatter. The illuminated region extends to 2.5 R, so the pattern beyond that radius is not computed.</div>
