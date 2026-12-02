@@ -1,0 +1,576 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Light through a bead half-embedded in gel — ray-tracing simulator</title>
+<style>
+  :root { --bg:#14161b; --panel:#1d2027; --line:#2c313b; --fg:#e6e8ec; --muted:#9aa1ad; --acc:#00a86b; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.4 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background:var(--bg); color:var(--fg); }
+  header { padding:14px 20px 6px; }
+  header h1 { margin:0; font-size:20px; font-weight:600; }
+  header p { margin:4px 0 0; color:var(--muted); max-width:1100px; }
+  .wrap { display:grid; grid-template-columns: 290px 1fr; gap:16px; padding:12px 20px 24px; }
+  @media (max-width: 900px) { .wrap { grid-template-columns: 1fr; } }
+  aside { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; align-self:start; position:sticky; top:12px; }
+  fieldset { border:1px solid var(--line); border-radius:8px; margin:0 0 12px; padding:8px 10px 10px; }
+  legend { color:var(--acc); font-weight:600; padding:0 4px; }
+  label.row { display:grid; grid-template-columns: 1fr 92px; align-items:center; gap:6px; margin:5px 0; color:var(--muted); }
+  input[type=number], select { width:100%; background:#11131a; color:var(--fg); border:1px solid var(--line); border-radius:5px; padding:4px 6px; font:inherit; }
+  input[type=range] { width:100%; accent-color:var(--acc); }
+  .dist { font-size:15px; color:var(--fg); margin:4px 0; }
+  .dist b { color:var(--acc); }
+  .presets { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; }
+  button { background:#262a33; color:var(--fg); border:1px solid var(--line); border-radius:5px; padding:4px 8px; cursor:pointer; font:inherit; font-size:12px; }
+  button:hover { border-color:var(--acc); }
+  button.primary { background:var(--acc); border-color:var(--acc); color:#fff; font-weight:600; width:100%; padding:7px; font-size:14px; }
+  #status { margin-top:8px; color:var(--muted); font-size:12px; min-height:1.4em; }
+  .grid { display:grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap:16px; }
+  @media (max-width: 1200px) { .grid { grid-template-columns: 1fr; } }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:10px 12px 12px; }
+  .card h2 { font-size:14px; margin:0 0 6px; font-weight:600; }
+  .card h2 span { color:var(--muted); font-weight:400; }
+  canvas { width:100%; height:auto; display:block; background:#0b0c10; border-radius:6px; }
+  #stats { font-size:13px; color:var(--muted); line-height:1.6; }
+  #stats b { color:var(--fg); font-weight:600; }
+  .note { color:var(--muted); font-size:12px; margin-top:12px; }
+  .chk { display:flex; gap:6px; align-items:center; color:var(--muted); margin:6px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Light transmitted through a semitransparent bead half‑embedded in a semitransparent gel</h1>
+  <p>Collimated light falls from the air onto the exposed half of the bead. Rays are traced through the bead, gel and the
+  medium below using Snell refraction, Fresnel reflection (incl. total internal reflection) and Beer–Lambert absorption.
+  Geometry is axisymmetric, so rays are traced in a meridional plane and weighted by annulus area to give the true 3D irradiance.</p>
+</header>
+
+<div class="wrap">
+<aside>
+  <fieldset>
+    <legend>Bead</legend>
+    <label class="row">Radius R (µm) <input id="R" type="number" value="1500" min="1" step="10"></label>
+    <label class="row">Refractive index <input id="nb" type="number" value="1.59" min="1" max="4" step="0.01"></label>
+    <label class="row">Absorption (1/mm) <input id="ab" type="number" value="0.5" min="0" step="0.05"></label>
+  </fieldset>
+  <fieldset>
+    <legend>Gel</legend>
+    <label class="row">Gel below bead (µm) <input id="gap" type="number" value="200" min="1" step="10"></label>
+    <label class="row">Refractive index <input id="ng" type="number" value="1.34" min="1" max="4" step="0.01"></label>
+    <label class="row">Absorption (1/mm) <input id="ag" type="number" value="0.2" min="0" step="0.05"></label>
+  </fieldset>
+  <fieldset>
+    <legend>Below the gel</legend>
+    <label class="row">Refractive index <input id="nbelow" type="number" value="1.00" min="1" max="4" step="0.01"></label>
+    <label class="row">Max distance (µm) <input id="Lmax" type="number" value="6000" min="100" step="100"></label>
+  </fieldset>
+  <fieldset>
+    <legend>Viewing distance below gel</legend>
+    <div class="dist">Screen at <b id="Lval">0</b> µm below the gel</div>
+    <input id="L" type="range" min="0" max="6000" step="10" value="0">
+    <div class="presets" id="presets"></div>
+  </fieldset>
+  <fieldset>
+    <legend>Simulation / display</legend>
+    <label class="row">Rays <select id="nrays">
+      <option value="50000">50 k (fast)</option>
+      <option value="200000" selected>200 k</option>
+      <option value="600000">600 k (smooth)</option>
+    </select></label>
+    <label class="row">Colour scale <select id="scale">
+      <option value="sqrt" selected>√ (gamma 0.5)</option>
+      <option value="lin">linear</option>
+      <option value="log">log</option>
+    </select></label>
+    <label class="row">Pattern colours <select id="cmap">
+      <option value="gray" selected>grey</option>
+      <option value="magma">magma</option>
+    </select></label>
+    <label class="row">Pattern brightness <select id="bright">
+      <option value="auto">auto (peak)</option>
+      <option value="sat" selected>saturate (2× bkgd)</option>
+    </select></label>
+    <label class="chk"><input id="mc" type="checkbox"> Follow reflected rays (Monte Carlo)</label>
+  </fieldset>
+  <button class="primary" id="run">Run simulation</button>
+  <div id="status"></div>
+  <div class="note">Parameters re-run automatically when changed. Moving the distance slider only re-projects the
+    already-traced rays, so it is instant.</div>
+</aside>
+
+<main>
+  <div class="grid">
+    <div class="card"><h2>Transmitted pattern <span id="patTitle"></span></h2><canvas id="cPat" width="640" height="640"></canvas></div>
+    <div class="card"><h2>Radial irradiance profile <span>(relative to incident light)</span></h2><canvas id="cProf" width="640" height="640"></canvas></div>
+    <div class="card"><h2>Ray diagram <span>(colour = remaining power)</span></h2><canvas id="cRay" width="640" height="640"></canvas></div>
+    <div class="card"><h2>Irradiance I(x, z) side view <span>(dashed line = screen)</span></h2><canvas id="cMap" width="640" height="640"></canvas></div>
+  </div>
+  <div class="card" style="margin-top:16px"><h2>Summary</h2><div id="stats"></div>
+    <div class="note">Model limits: geometric (ray) optics — valid when the bead is much larger than the wavelength, so
+    diffraction fringes are not shown; the bead–gel contact line is a sharp corner (no meniscus); materials absorb but do not
+    scatter. The illuminated region extends to 2.5 R, so the pattern beyond that radius is not computed.</div>
+  </div>
+</main>
+</div>
+
+<script>
+"use strict";
+const AIR = 0, BEAD = 1, GEL = 2, BELOW = 3;
+const $ = id => document.getElementById(id);
+
+// ------------------------------------------------------------------ colour maps
+const MAGMA = [[0,0,4],[28,16,68],[79,18,123],[129,37,129],[181,54,122],[229,80,100],[251,135,97],[254,194,135],[252,253,191]];
+function cmapRGB(name, t) {
+  t = Math.min(1, Math.max(0, t));
+  if (name === "gray") { const v = Math.round(255 * t); return [v, v, v]; }
+  const s = t * (MAGMA.length - 1), i = Math.min(MAGMA.length - 2, Math.floor(s)), f = s - i;
+  const a = MAGMA[i], b = MAGMA[i + 1];
+  return [a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1]), a[2] + f * (b[2] - a[2])];
+}
+function scaleVal(v, vmax, mode) {
+  if (!(v > 0)) return 0;
+  if (mode === "lin") return v / vmax;
+  if (mode === "sqrt") return Math.sqrt(v / vmax);
+  const lo = vmax * 1e-3;                                  // log: 3 decades
+  return Math.log(Math.max(v, lo) / lo) / Math.log(vmax / lo);
+}
+function percentile(arr, p) {
+  const a = Array.from(arr).filter(v => isFinite(v) && v > 0).sort((x, y) => x - y);
+  return a.length ? a[Math.min(a.length - 1, Math.floor(p * a.length))] : 1;
+}
+
+// ------------------------------------------------------------------ parameters
+function readParams() {
+  const R = +$("R").value, gap = Math.max(1, +$("gap").value);
+  return {
+    R, gap, T: R + gap,
+    n: [1.0, +$("nb").value, +$("ng").value, +$("nbelow").value],
+    a: [0, +$("ab").value / 1000, +$("ag").value / 1000, 0],   // 1/mm -> 1/µm
+    W: 2.5 * R,
+    Lmax: Math.max(100, +$("Lmax").value),
+    N: +$("nrays").value,
+    mc: $("mc").checked,
+  };
+}
+
+// ------------------------------------------------------------------ tracer
+function classify(x, z, R, T) {
+  if (x * x + z * z < R * R) return BEAD;
+  if (z > 0) return AIR;
+  if (z > -T) return GEL;
+  return BELOW;
+}
+
+/* Trace one ray in the meridional (x,z) plane.
+   onSeg(xa,za,xb,zb,w0,alpha) is called for every straight segment.
+   Returns {x,z,dx,dz,w} if the ray leaves through the bottom of the gel, else null. */
+function traceRay(P, x0, rand, onSeg) {
+  const R = P.R, T = P.T, eps = 1e-6 * R, nudge = 1e-7 * R;
+  let x = x0, z = R * 1.02 + 1, dx = 0, dz = -1, w = 1;
+  for (let step = 0; step < 60; step++) {
+    const m1 = classify(x + dx * nudge, z + dz * nudge, R, T);
+    if (m1 === BELOW && dz < 0) return { x, z, dx, dz, w };
+    // sphere
+    const b = x * dx + z * dz, c = x * x + z * z - R * R, disc = b * b - c;
+    let ts = Infinity, tp = Infinity;
+    if (disc > 0) {
+      const sq = Math.sqrt(disc), t1 = -b - sq, t2 = -b + sq;
+      ts = t1 > eps ? t1 : (t2 > eps ? t2 : Infinity);
+    }
+    if (dz !== 0) {
+      const a0 = -z / dz, aT = (-T - z) / dz;
+      if (a0 > eps) tp = a0;
+      if (aT > eps && aT < tp) tp = aT;
+    }
+    const t = Math.min(ts, tp);
+    if (!isFinite(t)) return null;            // escapes (upwards)
+    const xn = x + dx * t, zn = z + dz * t, al = P.a[m1];
+    if (onSeg) onSeg(x, z, xn, zn, w, al);
+    w *= Math.exp(-al * t);
+    x = xn; z = zn;
+    const m2 = classify(x + dx * nudge, z + dz * nudge, R, T);
+    const n1 = P.n[m1], n2 = P.n[m2];
+    if (m1 === m2 || n1 === n2) continue;     // not a real interface (e.g. z=0 plane inside bead)
+    let nx, nz;
+    if (ts <= tp) { nx = x / R; nz = z / R; } else { nx = 0; nz = 1; }
+    let cosi = -(nx * dx + nz * dz);
+    if (cosi < 0) { nx = -nx; nz = -nz; cosi = -cosi; }
+    const eta = n1 / n2, k = 1 - eta * eta * (1 - cosi * cosi);
+    let reflect;
+    if (k < 0) reflect = true;                // total internal reflection
+    else {
+      const cost = Math.sqrt(k);
+      const rs = ((n1 * cosi - n2 * cost) / (n1 * cosi + n2 * cost)) ** 2;
+      const rp = ((n1 * cost - n2 * cosi) / (n1 * cost + n2 * cosi)) ** 2;
+      const Rf = 0.5 * (rs + rp);
+      if (P.mc) reflect = rand() < Rf;
+      else { reflect = false; w *= 1 - Rf; }
+      if (!reflect) {
+        let tx = eta * dx + (eta * cosi - cost) * nx, tz = eta * dz + (eta * cosi - cost) * nz;
+        const L = Math.hypot(tx, tz); dx = tx / L; dz = tz / L;
+        continue;
+      }
+    }
+    const rx = dx + 2 * cosi * nx, rz = dz + 2 * cosi * nz, L = Math.hypot(rx, rz);
+    dx = rx / L; dz = rz / L;
+  }
+  return null;
+}
+
+function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+// ------------------------------------------------------------------ main simulation
+let SIM = null;
+
+function simulate(P) {
+  const rand = mulberry32(12345);
+  const N = P.N, dr0 = P.W / N;
+  // side-view irradiance map grid
+  const NR = 220, NZ = 360;
+  const mapR = P.W * 0.96, drm = mapR / NR;
+  const zTop = P.R * 1.02, zBot = -P.T - P.Lmax;
+  const dzm = (zTop - zBot) / NZ;
+  const I = new Float64Array(NZ * NR);
+  // exit rays
+  const ex = new Float64Array(N), edx = new Float64Array(N), edz = new Float64Array(N), epw = new Float64Array(N);
+  let ne = 0, Pin = 0, Pout = 0;
+
+  let Pw = 0;
+  const deposit = (xa, za, xb, zb, w0, al) => {
+    const zlo = Math.min(za, zb), zhi = Math.max(za, zb);
+    // grid rows j have z_j = zTop - (j+0.5)*dzm
+    let j0 = Math.ceil((zTop - zhi) / dzm - 0.5), j1 = Math.floor((zTop - zlo) / dzm - 0.5);
+    if (j0 < 0) j0 = 0; if (j1 > NZ - 1) j1 = NZ - 1;
+    const segL = Math.hypot(xb - xa, zb - za), dzs = zb - za;
+    if (dzs === 0) return;
+    for (let j = j0; j <= j1; j++) {
+      const zz = zTop - (j + 0.5) * dzm;
+      const f = (zz - za) / dzs;
+      if (f < 0 || f >= 1) continue;
+      const xx = Math.abs(xa + f * (xb - xa));
+      const bi = Math.floor(xx / drm);
+      if (bi < NR) I[j * NR + bi] += w0 * Math.exp(-al * segL * f) * Pw;
+    }
+  };
+
+  for (let i = 0; i < N; i++) {
+    const x0 = (i + rand()) * dr0;
+    Pw = 2 * Math.PI * x0 * dr0;
+    Pin += Pw;
+    const e = traceRay(P, x0, rand, deposit);
+    if (e) {
+      ex[ne] = e.x; edx[ne] = e.dx; edz[ne] = e.dz; epw[ne] = e.w * Pw; ne++;
+      Pout += e.w * Pw;
+      const s = (P.Lmax + 1) / -e.dz;
+      deposit(e.x, e.z, e.x + e.dx * s, e.z + e.dz * s, e.w, 0);
+    }
+  }
+  for (let bi = 0; bi < NR; bi++) {
+    const area = Math.PI * drm * drm * ((bi + 1) ** 2 - bi ** 2);
+    for (let j = 0; j < NZ; j++) I[j * NR + bi] /= area;
+  }
+  // power that entered the bead aperture vs total exiting from bead region
+  const Fr = (a, b) => ((a - b) / (a + b)) ** 2;
+  const bg = (1 - Fr(P.n[0], P.n[2])) * (1 - Fr(P.n[2], P.n[3])) * Math.exp(-P.a[2] * P.T);
+
+  // ray fan for diagram
+  const fan = [];
+  const Pfan = Object.assign({}, P, { mc: false });
+  for (let k = 0; k <= 60; k++) {
+    const x0 = -1.35 * P.R + 2.7 * P.R * k / 60;
+    const segs = [];
+    const e = traceRay(Pfan, x0, rand, (xa, za, xb, zb, w0) => segs.push([xa, za, xb, zb, w0]));
+    if (e) { const s = (P.Lmax + 1) / -e.dz; segs.push([e.x, e.z, e.x + e.dx * s, e.z + e.dz * s, e.w]); }
+    fan.push(segs);
+  }
+  // on-axis maximum
+  let jmax = 0, vmaxAxis = 0;
+  for (let j = 0; j < NZ; j++) {
+    const v = (I[j * NR] + I[j * NR + 1]) / 2;
+    if (v > vmaxAxis) { vmaxAxis = v; jmax = j; }
+  }
+  return { P, I, NR, NZ, mapR, drm, zTop, zBot, dzm, ex, edx, edz, epw, ne, Pin, Pout, bg, fan,
+           zFocus: zTop - (jmax + 0.5) * dzm, IFocus: vmaxAxis };
+}
+
+function screenProfile(S, L) {
+  const NB = 300, rmax = S.P.W * 0.96, dr = rmax / NB;
+  const h = new Float64Array(NB);
+  for (let i = 0; i < S.ne; i++) {
+    const s = L / -S.edz[i];
+    const r = Math.abs(S.ex[i] + S.edx[i] * s);
+    const b = Math.floor(r / dr);
+    if (b < NB) h[b] += S.epw[i];
+  }
+  for (let b = 0; b < NB; b++) h[b] /= Math.PI * dr * dr * ((b + 1) ** 2 - b ** 2);
+  // light smoothing of the innermost bins (very small annulus area -> noisy)
+  return { h, dr, rmax, NB };
+}
+
+// ------------------------------------------------------------------ drawing helpers
+function worldView(P) {
+  // shared world box for ray diagram and map
+  const xHalf = P.W * 0.96;
+  return { x0: -xHalf, x1: xHalf, z0: -P.T - P.Lmax, z1: P.R * 1.02 };
+}
+function makeXform(cv, V, pad) {
+  pad = pad || { l: 56, r: 14, t: 12, b: 40 };
+  const W = cv.width - pad.l - pad.r, H = cv.height - pad.t - pad.b;
+  return {
+    pad, W, H,
+    X: x => pad.l + (x - V.x0) / (V.x1 - V.x0) * W,
+    Z: z => pad.t + (V.z1 - z) / (V.z1 - V.z0) * H,
+  };
+}
+function niceTicks(a, b, n) {
+  const span = Math.abs(b - a), raw = span / n, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const st = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => span / s <= n) || mag * 10;
+  const out = []; for (let v = Math.ceil(Math.min(a, b) / st) * st; v <= Math.max(a, b) + 1e-9; v += st) out.push(+v.toFixed(10));
+  return out;
+}
+function fmtUm(v) { return Math.abs(v) >= 1000 ? (v / 1000).toFixed(Math.abs(v) % 1000 ? 1 : 0) + " mm" : v.toFixed(0); }
+function axes(ctx, T, V, xlabel, ylabel) {
+  ctx.save();
+  ctx.strokeStyle = "#555b66"; ctx.fillStyle = "#aab0bb"; ctx.lineWidth = 1; ctx.font = "12px system-ui";
+  ctx.strokeRect(T.pad.l, T.pad.t, T.W, T.H);
+  ctx.textAlign = "center"; ctx.textBaseline = "top";
+  for (const v of niceTicks(V.x0, V.x1, 6)) { const px = T.X(v); ctx.beginPath(); ctx.moveTo(px, T.pad.t + T.H); ctx.lineTo(px, T.pad.t + T.H + 4); ctx.stroke(); ctx.fillText(fmtUm(v), px, T.pad.t + T.H + 6); }
+  ctx.textAlign = "right"; ctx.textBaseline = "middle";
+  for (const v of niceTicks(V.z0, V.z1, 7)) { const py = T.Z(v); ctx.beginPath(); ctx.moveTo(T.pad.l - 4, py); ctx.lineTo(T.pad.l, py); ctx.stroke(); ctx.fillText(fmtUm(v), T.pad.l - 6, py); }
+  ctx.textAlign = "center"; ctx.textBaseline = "bottom";
+  ctx.fillText(xlabel, T.pad.l + T.W / 2, ctx.canvas.height - 2);
+  ctx.translate(12, T.pad.t + T.H / 2); ctx.rotate(-Math.PI / 2); ctx.textBaseline = "middle"; ctx.fillText(ylabel, 0, 0);
+  ctx.restore();
+}
+function fitCanvasHeight(cv, V, padW, padH) {
+  // keep 1:1 aspect in world units
+  const w = cv.width - padW;
+  const h = Math.round(w * (V.z1 - V.z0) / (V.x1 - V.x0));
+  cv.height = Math.min(1100, Math.max(260, h + padH));
+}
+
+// ------------------------------------------------------------------ panels
+let mapImage = null;   // cached ImageData for map
+
+function drawGeometry(ctx, T, P, onDark) {
+  ctx.save();
+  ctx.strokeStyle = onDark ? "rgba(0,220,220,0.8)" : "#2aa"; ctx.lineWidth = 1.2;
+  ctx.beginPath(); ctx.ellipse(T.X(0), T.Z(0), T.X(P.R) - T.X(0), T.Z(-P.R) - T.Z(0), 0, 0, 2 * Math.PI); ctx.stroke();
+  ctx.setLineDash([5, 4]); ctx.lineWidth = 0.9;
+  for (const zz of [0, -P.T]) { ctx.beginPath(); ctx.moveTo(T.pad.l, T.Z(zz)); ctx.lineTo(T.pad.l + T.W, T.Z(zz)); ctx.stroke(); }
+  ctx.restore();
+}
+function drawScreenLine(ctx, T, P, L) {
+  ctx.save(); ctx.strokeStyle = "#00e08a"; ctx.lineWidth = 1.5; ctx.setLineDash([8, 5]);
+  const y = T.Z(-P.T - L); ctx.beginPath(); ctx.moveTo(T.pad.l, y); ctx.lineTo(T.pad.l + T.W, y); ctx.stroke();
+  ctx.setLineDash([]); ctx.fillStyle = "#00e08a"; ctx.font = "12px system-ui"; ctx.textAlign = "right"; ctx.textBaseline = "bottom";
+  ctx.fillText("screen", T.pad.l + T.W - 4, y - 2); ctx.restore();
+}
+
+function drawRays(S, L) {
+  const cv = $("cRay"), P = S.P, V = worldView(P);
+  fitCanvasHeight(cv, V, 70, 52);
+  const ctx = cv.getContext("2d"), T = makeXform(cv, V);
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  ctx.save(); ctx.beginPath(); ctx.rect(T.pad.l, T.pad.t, T.W, T.H); ctx.clip();
+  ctx.fillStyle = "#f4f6f8"; ctx.fillRect(T.pad.l, T.pad.t, T.W, T.H);
+  ctx.fillStyle = "#cfe8d8"; ctx.fillRect(T.pad.l, T.Z(0), T.W, T.Z(-P.T) - T.Z(0));
+  ctx.fillStyle = "#f3d9a6"; ctx.beginPath(); ctx.ellipse(T.X(0), T.Z(0), T.X(P.R) - T.X(0), T.Z(-P.R) - T.Z(0), 0, 0, 2 * Math.PI); ctx.fill();
+  ctx.lineWidth = 0.8;
+  for (const segs of S.fan) for (const [xa, za, xb, zb, w] of segs) {
+    const [r, g, b] = cmapRGB("magma", 0.2 + 0.75 * Math.min(1, w));
+    ctx.strokeStyle = `rgb(${r | 0},${g | 0},${b | 0})`;
+    ctx.beginPath(); ctx.moveTo(T.X(xa), T.Z(za)); ctx.lineTo(T.X(xb), T.Z(zb)); ctx.stroke();
+  }
+  ctx.fillStyle = "#333"; ctx.font = "12px system-ui"; ctx.textAlign = "left";
+  ctx.fillText("air", T.pad.l + 6, T.Z(P.R * 0.5));
+  ctx.fillText("gel", T.pad.l + 6, T.Z(-P.T / 2));
+  ctx.fillText("below (n=" + P.n[3] + ")", T.pad.l + 6, T.Z(-P.T) + 16);
+  drawScreenLine(ctx, T, P, L);
+  ctx.restore();
+  axes(ctx, T, V, "x (µm)", "z (µm)");
+}
+
+function buildMapImage(S) {
+  const cv = $("cMap"), P = S.P, V = worldView(P);
+  fitCanvasHeight(cv, V, 70, 52);
+  const T = makeXform(cv, V);
+  const w = Math.max(1, Math.round(T.W)), h = Math.max(1, Math.round(T.H));
+  const img = new ImageData(w, h);
+  // colour limit: high percentile of map in the gel/below region
+  const vals = [];
+  for (let j = 0; j < S.NZ; j++) for (let i = 0; i < S.NR; i += 2) vals.push(S.I[j * S.NR + i]);
+  const vmax = percentile(vals, 0.995);
+  const mode = $("scale").value;
+  for (let py = 0; py < h; py++) {
+    const z = V.z1 - (py + 0.5) / h * (V.z1 - V.z0);
+    const j = Math.min(S.NZ - 1, Math.max(0, Math.floor((S.zTop - z) / S.dzm)));
+    for (let px = 0; px < w; px++) {
+      const x = V.x0 + (px + 0.5) / w * (V.x1 - V.x0);
+      const bi = Math.floor(Math.abs(x) / S.drm);
+      const v = bi < S.NR ? S.I[j * S.NR + bi] : 0;
+      const [r, g, b] = cmapRGB("magma", scaleVal(v, vmax, mode));
+      const k = 4 * (py * w + px); img.data[k] = r; img.data[k + 1] = g; img.data[k + 2] = b; img.data[k + 3] = 255;
+    }
+  }
+  mapImage = { img, vmax, T, V };
+}
+function drawMap(S, L) {
+  const cv = $("cMap"), P = S.P;
+  const ctx = cv.getContext("2d");
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  const { img, T, V, vmax } = mapImage;
+  ctx.putImageData(img, Math.round(T.pad.l), Math.round(T.pad.t));
+  ctx.save(); ctx.beginPath(); ctx.rect(T.pad.l, T.pad.t, T.W, T.H); ctx.clip();
+  drawGeometry(ctx, T, P, true); drawScreenLine(ctx, T, P, L); ctx.restore();
+  axes(ctx, T, V, "x (µm)", "z (µm)");
+  ctx.fillStyle = "#aab0bb"; ctx.font = "11px system-ui"; ctx.textAlign = "right";
+  ctx.fillText("colour max = " + vmax.toFixed(2) + " × incident", T.pad.l + T.W - 4, T.pad.t + 14);
+}
+
+function drawPattern(S, prof, L) {
+  const cv = $("cPat"), ctx = cv.getContext("2d");
+  const pad = { l: 56, r: 70, t: 12, b: 40 };
+  const V = { x0: -prof.rmax, x1: prof.rmax, z0: -prof.rmax, z1: prof.rmax };
+  cv.height = cv.width - pad.l - pad.r + pad.t + pad.b;
+  const T = makeXform(cv, V, pad);
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  const w = Math.round(T.W), h = Math.round(T.H), img = new ImageData(w, h);
+  const vmax = $("bright").value === "sat" ? 2 * S.bg : Math.max(percentile(prof.h, 0.998), S.bg * 1.05);
+  const mode = $("scale").value, cm = $("cmap").value;
+  for (let py = 0; py < h; py++) {
+    const y = V.z1 - (py + 0.5) / h * (V.z1 - V.z0);
+    for (let px = 0; px < w; px++) {
+      const x = V.x0 + (px + 0.5) / w * (V.x1 - V.x0);
+      const rb = Math.hypot(x, y) / prof.dr - 0.5;
+      let v;
+      if (rb >= prof.NB - 1) v = NaN;
+      else if (rb <= 0) v = prof.h[0];
+      else { const i = Math.floor(rb), f = rb - i; v = prof.h[i] * (1 - f) + prof.h[i + 1] * f; }
+      const k = 4 * (py * w + px);
+      if (isNaN(v)) { img.data[k] = 20; img.data[k + 1] = 22; img.data[k + 2] = 27; img.data[k + 3] = 255; continue; }
+      const [r, g, b] = cmapRGB(cm, scaleVal(v, vmax, mode));
+      img.data[k] = r; img.data[k + 1] = g; img.data[k + 2] = b; img.data[k + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, T.pad.l, T.pad.t);
+  // bead outline
+  ctx.save(); ctx.strokeStyle = "rgba(0,200,200,0.5)"; ctx.setLineDash([4, 4]);
+  ctx.beginPath(); ctx.arc(T.X(0), T.Z(0), T.X(S.P.R) - T.X(0), 0, 2 * Math.PI); ctx.stroke(); ctx.restore();
+  axes(ctx, T, V, "x (µm)", "y (µm)");
+  // colour bar
+  const bx = T.pad.l + T.W + 14, bw = 14;
+  for (let py = 0; py < T.H; py++) {
+    const t = 1 - py / T.H; const [r, g, b] = cmapRGB(cm, t);
+    ctx.fillStyle = `rgb(${r | 0},${g | 0},${b | 0})`; ctx.fillRect(bx, T.pad.t + py, bw, 1);
+  }
+  ctx.strokeStyle = "#555b66"; ctx.strokeRect(bx, T.pad.t, bw, T.H);
+  ctx.fillStyle = "#aab0bb"; ctx.font = "11px system-ui"; ctx.textAlign = "left"; ctx.textBaseline = "middle";
+  for (const t of [0, 0.25, 0.5, 0.75, 1]) {
+    let v; if (mode === "lin") v = t * vmax; else if (mode === "sqrt") v = t * t * vmax; else v = vmax * 1e-3 * Math.pow(1e3, t);
+    ctx.fillText(v < 0.01 ? v.toExponential(0) : v.toFixed(2), bx + bw + 3, T.pad.t + (1 - t) * T.H);
+  }
+  $("patTitle").textContent = `(screen ${fmtUm(L)}${Math.abs(L) >= 1000 ? "" : " µm"} below gel)`;
+}
+
+function drawProfile(S, prof, L) {
+  const cv = $("cProf"), ctx = cv.getContext("2d");
+  cv.height = $("cPat").height;
+  const pad = { l: 60, r: 14, t: 14, b: 40 };
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  const W = cv.width - pad.l - pad.r, H = cv.height - pad.t - pad.b;
+  let vmin = Infinity, vmax = 0;
+  for (const v of prof.h) if (v > 0) { vmin = Math.min(vmin, v); vmax = Math.max(vmax, v); }
+  vmax = Math.max(vmax, S.bg) * 1.5; vmin = Math.max(Math.min(vmin, S.bg) / 1.5, vmax * 1e-5);
+  const lv0 = Math.log10(vmin), lv1 = Math.log10(vmax);
+  const X = r => pad.l + r / prof.rmax * W, Y = v => pad.t + (lv1 - Math.log10(Math.max(v, vmin))) / (lv1 - lv0) * H;
+  ctx.strokeStyle = "#555b66"; ctx.strokeRect(pad.l, pad.t, W, H);
+  ctx.fillStyle = "#aab0bb"; ctx.font = "12px system-ui";
+  // y ticks (decades)
+  ctx.textAlign = "right"; ctx.textBaseline = "middle";
+  for (let d = Math.ceil(lv0); d <= Math.floor(lv1); d++) {
+    const y = Y(10 ** d); ctx.strokeStyle = "#2c313b"; ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(pad.l + W, y); ctx.stroke();
+    ctx.fillText(d >= 0 ? String(10 ** d) : "1e" + d, pad.l - 6, y);
+  }
+  ctx.textAlign = "center"; ctx.textBaseline = "top";
+  for (const r of niceTicks(0, prof.rmax, 6)) { ctx.fillText(fmtUm(r), X(r), pad.t + H + 6); }
+  ctx.textBaseline = "bottom"; ctx.fillText("radius r (µm)", pad.l + W / 2, cv.height - 2);
+  ctx.save(); ctx.translate(14, pad.t + H / 2); ctx.rotate(-Math.PI / 2); ctx.textBaseline = "middle";
+  ctx.fillText("irradiance / incident", 0, 0); ctx.restore();
+  // bead radius and background
+  ctx.save(); ctx.setLineDash([3, 4]); ctx.strokeStyle = "#6c7380";
+  ctx.beginPath(); ctx.moveTo(X(S.P.R), pad.t); ctx.lineTo(X(S.P.R), pad.t + H); ctx.stroke();
+  ctx.strokeStyle = "#cccccc"; ctx.setLineDash([7, 4]);
+  ctx.beginPath(); ctx.moveTo(pad.l, Y(S.bg)); ctx.lineTo(pad.l + W, Y(S.bg)); ctx.stroke(); ctx.restore();
+  ctx.fillStyle = "#cccccc"; ctx.textAlign = "right"; ctx.textBaseline = "bottom";
+  ctx.fillText("no-bead background " + S.bg.toFixed(3), pad.l + W - 4, Y(S.bg) - 3);
+  ctx.fillStyle = "#6c7380"; ctx.textAlign = "left"; ctx.fillText("bead edge", X(S.P.R) + 4, pad.t + 16);
+  // curve
+  ctx.strokeStyle = "#00e08a"; ctx.lineWidth = 1.6; ctx.beginPath();
+  for (let i = 0; i < prof.NB; i++) { const r = (i + 0.5) * prof.dr, y = Y(prof.h[i]); i ? ctx.lineTo(X(r), y) : ctx.moveTo(X(r), y); }
+  ctx.stroke(); ctx.lineWidth = 1;
+}
+
+function updateStats(S, prof, L) {
+  const P = S.P, c = (prof.h[0] + prof.h[1] + prof.h[2]) / 3;
+  let mn = Infinity, mx = 0, rmx = 0;
+  for (let i = 0; i < prof.NB; i++) { const r = (i + 0.5) * prof.dr; if (r < P.R) mn = Math.min(mn, prof.h[i]); if (prof.h[i] > mx) { mx = prof.h[i]; rmx = r; } }
+  const zf = S.zFocus, where = zf > 0 ? "in the air above" : zf > -P.R ? "inside the bead" : zf > -P.T ? "inside the gel" : `${fmtUm(-P.T - zf)}${-P.T - zf >= 1000 ? "" : " µm"} below the gel`;
+  $("stats").innerHTML =
+    `Brightest on-axis point: <b>z = ${zf.toFixed(0)} µm</b> (${where}; gel bottom at z = −${P.T.toFixed(0)} µm), ` +
+    `≈ <b>${S.IFocus.toFixed(1)}×</b> incident (grid-limited).<br>` +
+    `At the screen (${L.toFixed(0)} µm below gel): centre irradiance <b>${c.toFixed(3)}</b>, ` +
+    `minimum inside bead radius <b>${mn.toFixed(3)}</b>, peak <b>${mx.toFixed(2)}</b> at r = ${rmx.toFixed(0)} µm, ` +
+    `background <b>${S.bg.toFixed(3)}</b> (all relative to incident light).<br>` +
+    `Fraction of incident power in the traced beam (r &lt; ${fmtUm(P.W)}) leaving through the bottom: <b>${(S.Pout / S.Pin * 100).toFixed(1)}%</b>.`;
+}
+
+// ------------------------------------------------------------------ UI wiring
+function refreshScreen() {
+  if (!SIM) return;
+  const L = +$("L").value;
+  $("Lval").textContent = L >= 1000 ? (L / 1000).toFixed(2) + " mm = " + L : L;
+  const prof = screenProfile(SIM, L);
+  drawPattern(SIM, prof, L);
+  drawProfile(SIM, prof, L);
+  drawRays(SIM, L);
+  drawMap(SIM, L);
+  updateStats(SIM, prof, L);
+}
+function setPresets(Lmax) {
+  const box = $("presets"); box.innerHTML = "";
+  const vals = [0, 0.05, 0.1, 0.2, 0.35, 0.5, 0.75, 1].map(f => Math.round(f * Lmax / 10) * 10);
+  for (const v of [...new Set(vals)]) {
+    const b = document.createElement("button"); b.textContent = fmtUm(v) + (v >= 1000 ? "" : " µm");
+    b.onclick = () => { $("L").value = v; refreshScreen(); }; box.appendChild(b);
+  }
+}
+function run() {
+  const P = readParams();
+  if (!(P.R > 0) || P.n.slice(1).some(v => !(v >= 1)) || P.a.some(v => !(v >= 0))) {
+    $("status").textContent = "Check parameters: radius > 0, indices ≥ 1, absorptions ≥ 0."; return;
+  }
+  $("status").textContent = "Tracing " + P.N.toLocaleString() + " rays…";
+  $("run").disabled = true;
+  setTimeout(() => {
+    const t0 = performance.now();
+    SIM = simulate(P);
+    $("L").max = P.Lmax; if (+$("L").value > P.Lmax) $("L").value = P.Lmax;
+    setPresets(P.Lmax);
+    buildMapImage(SIM);
+    refreshScreen();
+    $("status").textContent = `Done in ${((performance.now() - t0) / 1000).toFixed(2)} s.`;
+    $("run").disabled = false;
+  }, 20);
+}
+let debounce = null;
+for (const id of ["R", "nb", "ab", "gap", "ng", "ag", "nbelow", "Lmax", "nrays", "mc"])
+  $(id).addEventListener("change", () => { clearTimeout(debounce); debounce = setTimeout(run, 150); });
+for (const id of ["scale", "cmap", "bright"]) $(id).addEventListener("change", () => { if (SIM) { buildMapImage(SIM); refreshScreen(); } });
+$("L").addEventListener("input", refreshScreen);
+$("run").addEventListener("click", run);
+run();
+</script>
+</body>
+</html>
